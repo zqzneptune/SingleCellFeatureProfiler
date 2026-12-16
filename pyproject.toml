@@ -11,7 +11,7 @@ description = "Interpretable molecular evidence profiles for supplied single-cel
 readme = "README.md"
 license = {file = "LICENSE"}
 authors = [
-    {name = "Qingzhou Zhang"}
+    {name = "Qingzhou Zhang", email = "zqzneptune@hotmail.com"}
 ]
 keywords = [
     "single-cell",

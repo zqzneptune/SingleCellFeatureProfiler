@@ -156,3 +156,59 @@ def test_unsupported_shapes_and_types():
         resolve_expression_input(np.ones(3), GROUPS, feature_names=["f1"])
     with pytest.raises(TypeError, match="Unsupported type"):
         resolve_expression_input([[1.0]], ["A"])
+
+
+@pytest.fixture(params=["dataframe", "anndata"])
+def labeled_data(request, adata):
+    if request.param == "anndata":
+        return adata
+    return pd.DataFrame(MATRIX, index=CELLS, columns=["f1", "f2"])
+
+
+@pytest.mark.parametrize("argument", ["group_by", "condition_by", "sample_by"])
+@pytest.mark.parametrize("order", [["c1", "c2", "c3"], ["c3", "c1", "c2"]])
+def test_label_series_is_aligned_by_index(labeled_data, argument, order):
+    """Regression: a reordered Series used to be matched by position."""
+    labels = pd.Series(["x", "y", "z"], index=CELLS).loc[order]
+    resolved = resolve_expression_input(
+        labeled_data, **{"group_by": GROUPS, argument: labels}
+    )
+    observed = getattr(resolved, argument.replace("_by", "_labels"))
+    assert observed.tolist() == ["x", "y", "z"]
+
+
+@pytest.mark.parametrize(
+    ("index", "message"),
+    [
+        (["c1", "c2", "other"], "does not match the cell identifiers"),
+        (None, "does not match the cell identifiers"),
+        (["c1", "c2", "c2"], "duplicate cell identifiers"),
+    ],
+)
+def test_label_series_with_mismatched_index_is_rejected(labeled_data, index, message):
+    with pytest.raises(ValueError, match=message):
+        resolve_expression_input(labeled_data, pd.Series(GROUPS, index=index))
+
+
+def test_label_series_with_duplicate_cell_identifiers():
+    frame = pd.DataFrame(MATRIX, index=["c1", "c1", "c2"], columns=["f1", "f2"])
+    identical = pd.Series(GROUPS, index=frame.index)
+    resolved = resolve_expression_input(frame, identical)
+    assert resolved.group_labels.tolist() == GROUPS
+    for index in (["c1", "c2", "c1"], CELLS):
+        with pytest.raises(ValueError, match="`data` has|`group_by` has"):
+            resolve_expression_input(frame, pd.Series(GROUPS, index=index))
+
+
+def test_aligned_label_series_still_rejects_missing_values(labeled_data):
+    labels = pd.Series(["A", None, "B"], index=CELLS[::-1])
+    with pytest.raises(ValueError, match="missing values"):
+        resolve_expression_input(labeled_data, labels)
+
+
+@pytest.mark.parametrize("convert", [np.asarray, sparse.csr_matrix])
+def test_label_series_is_positional_without_cell_identifiers(convert):
+    resolved = resolve_expression_input(
+        convert(MATRIX), pd.Series(GROUPS, index=CELLS), feature_names=["f1", "f2"]
+    )
+    assert resolved.group_labels.tolist() == GROUPS

@@ -25,9 +25,22 @@ except ImportError:
 
 def _calculate_sparse_variance(matrix: spmatrix) -> np.ndarray:
     """Calculates column-wise variance for a sparse matrix efficiently."""
+    # Squaring in a narrow integer dtype would overflow.
+    matrix = matrix.astype(np.float64)
     mean_of_squares = np.asarray(matrix.power(2).mean(axis=0)).flatten()
     mean = np.asarray(matrix.mean(axis=0)).flatten()
     return mean_of_squares - (mean ** 2)
+
+
+def _expressed_values(
+    matrix: Union[np.ndarray, spmatrix], column: int, threshold: float
+) -> np.ndarray:
+    """Return one feature's values above the threshold, for any matrix storage."""
+    values = matrix[:, column]
+    if issparse(values):
+        # Stored entries are not necessarily above the threshold.
+        values = values.toarray().ravel()
+    return values[values > threshold]
 
 
 def select_marker_candidates(
@@ -107,7 +120,7 @@ def select_marker_candidates(
 
     # --- Tiers 2 & 3: Distribution Shape Filters (Iterative) ---
     tier1_indices = np.where(candidate_mask)[0]
-    if not tier1_indices.any():
+    if tier1_indices.size == 0:
         _log_and_print("\nNo features passed Tier 1. Returning empty list.", verbose)
         return []
 
@@ -118,14 +131,10 @@ def select_marker_candidates(
     # Tier 2a: Gap Statistic
     passed_indices = []
     for i in candidate_indices:
-        non_zero_expr = (
-            expression_matrix[:, i].data
-            if issparse(expression_matrix)
-            else expression_matrix[expression_matrix[:, i] > expression_threshold, i]
-        )
-        if len(non_zero_expr) < 2:
+        expressed = _expressed_values(expression_matrix, i, expression_threshold)
+        if len(expressed) < 2:
             continue
-        if np.percentile(non_zero_expr, 10) > gap_stat_min * (
+        if np.percentile(expressed, 10) > gap_stat_min * (
             expression_threshold + 1e-9
         ):
             passed_indices.append(i)
@@ -139,14 +148,10 @@ def select_marker_candidates(
     # Tier 2b: Right-Tail Heaviness
     passed_indices = []
     for i in candidate_indices:
-        non_zero_expr = (
-            expression_matrix[:, i].data
-            if issparse(expression_matrix)
-            else expression_matrix[expression_matrix[:, i] > expression_threshold, i]
-        )
-        if len(non_zero_expr) < 2:
+        expressed = _expressed_values(expression_matrix, i, expression_threshold)
+        if len(expressed) < 2:
             continue
-        p50, p90 = np.percentile(non_zero_expr, [50, 90])
+        p50, p90 = np.percentile(expressed, [50, 90])
         if p50 > 1e-9 and (p90 / p50) > right_tail_min:
             passed_indices.append(i)
     _log_and_print(
@@ -160,17 +165,11 @@ def select_marker_candidates(
     if cv_min is not None:
         passed_indices = []
         for i in candidate_indices:
-            non_zero_expr = (
-                expression_matrix[:, i].data
-                if issparse(expression_matrix)
-                else expression_matrix[
-                    expression_matrix[:, i] > expression_threshold, i
-                ]
-            )
-            if len(non_zero_expr) < 2:
+            expressed = _expressed_values(expression_matrix, i, expression_threshold)
+            if len(expressed) < 2:
                 continue
-            mean_val = np.mean(non_zero_expr)
-            if mean_val > 1e-9 and (np.std(non_zero_expr) / mean_val) > cv_min:
+            mean_val = np.mean(expressed)
+            if mean_val > 1e-9 and (np.std(expressed) / mean_val) > cv_min:
                 passed_indices.append(i)
         _log_and_print(
             f"  - Passed CV filter (>{cv_min}): "

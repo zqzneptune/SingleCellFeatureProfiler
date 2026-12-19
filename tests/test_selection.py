@@ -3,7 +3,9 @@
 import numpy as np
 import pandas as pd
 import pytest
+from scipy import sparse
 
+from scfeatureprofiler._selection_marker import select_marker_candidates
 from scfeatureprofiler.models import ResamplingResult
 from scfeatureprofiler.selection import (
     RankingCriterion,
@@ -213,3 +215,72 @@ def test_resampled_selection_rejects_incomplete_draws():
     result.distributions.drop(index=7, inplace=True)
     with pytest.raises(ValueError, match="iterations 0 through 1"):
         summarize_resampled_selection(result, PERMISSIVE)
+
+
+def marker_matrix():
+    """Features whose low values change the distribution-shape filters."""
+    columns = {
+        "constant": [1.0] * 100,
+        # Passes at both thresholds, unless sub-threshold values are retained.
+        "marker": [0.1] * 10 + [1.0] * 24 + [20.0] * 6,
+        # The single low value keeps the median at 1; without it the tail fails.
+        "median_shift": [0.1] + [1.0] * 9 + [10.0] * 9,
+    }
+    matrix = np.zeros((100, len(columns)))
+    for i, values in enumerate(columns.values()):
+        matrix[: len(values), i] = values
+    return matrix, list(columns)
+
+
+@pytest.mark.parametrize("convert", [sparse.csr_matrix, sparse.csc_matrix])
+@pytest.mark.parametrize(
+    ("threshold", "expected"),
+    [(0.0, ["marker", "median_shift"]), (0.5, ["marker"])],
+)
+def test_marker_candidates_match_for_dense_and_sparse(convert, threshold, expected):
+    """Regression: sparse shape filters ignored the expression threshold."""
+    matrix, names = marker_matrix()
+    options = {"expression_threshold": threshold, "verbose": False}
+    dense = select_marker_candidates(matrix, names, **options)
+    assert dense == expected
+    assert select_marker_candidates(convert(matrix), names, **options) == dense
+
+
+def test_marker_candidates_ignore_explicitly_stored_zeros():
+    """Regression: stored zeros counted as expressed at the default threshold."""
+    matrix, names = marker_matrix()
+    stored = sparse.csr_matrix(np.ones_like(matrix))
+    stored.data = matrix.ravel().copy()
+    assert stored.nnz == matrix.size
+    dense = select_marker_candidates(matrix, names, verbose=False)
+    assert dense == ["marker", "median_shift"]
+    assert select_marker_candidates(stored, names, verbose=False) == dense
+
+
+@pytest.mark.parametrize(("dtype", "high"), [(np.uint8, 16), (np.int32, 65536)])
+def test_marker_candidates_do_not_overflow_integer_counts(dtype, high):
+    """Regression: sparse variance squared counts in their own integer dtype."""
+    matrix = np.zeros((100, 2), dtype=dtype)
+    matrix[:30, 1] = [1] * 24 + [high] * 6
+    names = ["empty", "marker"]
+    dense = select_marker_candidates(matrix, names, verbose=False)
+    assert dense == ["marker"]
+    sparse_matrix = sparse.csr_matrix(matrix)
+    assert select_marker_candidates(sparse_matrix, names, verbose=False) == dense
+
+
+@pytest.mark.parametrize("convert", [np.asarray, sparse.csr_matrix])
+def test_marker_candidates_keep_a_lone_first_feature(convert):
+    """Regression: index 0 was mistaken for an empty Tier 1 result."""
+    matrix = np.zeros((100, 2))
+    matrix[:30, 0] = [1.0] * 24 + [20.0] * 6
+    selected = select_marker_candidates(
+        convert(matrix), ["marker", "empty"], verbose=False
+    )
+    assert selected == ["marker"]
+
+
+@pytest.mark.parametrize("convert", [np.asarray, sparse.csr_matrix])
+def test_marker_candidates_are_empty_when_nothing_passes_tier_one(convert):
+    matrix = convert(np.zeros((100, 2)))
+    assert select_marker_candidates(matrix, ["f1", "f2"], verbose=False) == []

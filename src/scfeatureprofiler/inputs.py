@@ -38,6 +38,39 @@ def _select_anndata_matrix(data: Any, source: ExpressionSource) -> tuple[Any, pd
     return data.layers[source.layer], data.var_names.copy()
 
 
+def _align_series_to_cells(
+    labels: pd.Series, cell_ids: pd.Index, label_name: str
+) -> pd.Series:
+    """Order a label Series by cell identifier, never by position."""
+    if labels.index.equals(cell_ids):
+        return labels
+
+    hint = (
+        f"To match by position instead, pass `{label_name}` without an index, "
+        "for example `labels.to_numpy()`."
+    )
+    for owner, index in ((f"`{label_name}`", labels.index), ("`data`", cell_ids)):
+        if index.has_duplicates:
+            examples = index[index.duplicated()].unique()[:5].tolist()
+            raise ValueError(
+                f"Cannot align `{label_name}` to the cells in `data`: the indexes "
+                f"differ and {owner} has duplicate cell identifiers "
+                f"(e.g. {examples}). {hint}"
+            )
+
+    positions = labels.index.get_indexer(cell_ids)
+    if len(labels) != len(cell_ids) or (positions < 0).any():
+        missing = cell_ids[positions < 0]
+        unexpected = labels.index[cell_ids.get_indexer(labels.index) < 0]
+        raise ValueError(
+            f"The index of `{label_name}` does not match the cell identifiers in "
+            f"`data`: {len(missing)} cells have no label "
+            f"(e.g. {missing[:5].tolist()}) and {len(unexpected)} labels have no "
+            f"cell (e.g. {unexpected[:5].tolist()}). {hint}"
+        )
+    return labels.iloc[positions]
+
+
 def _resolve_labels(
     labels_arg: Any,
     *,
@@ -45,6 +78,7 @@ def _resolve_labels(
     n_cells: int,
     label_name: str,
     allow_none: bool,
+    has_explicit_cell_ids: bool,
 ) -> Optional[np.ndarray]:
     if labels_arg is None:
         if allow_none:
@@ -70,6 +104,8 @@ def _resolve_labels(
             f"Length of `{label_name}` ({len(labels)}) does not match the number "
             f"of cells in `data` ({n_cells})."
         )
+    if has_explicit_cell_ids and isinstance(labels_arg, pd.Series):
+        labels = np.asarray(_align_series_to_cells(labels_arg, obs.index, label_name))
     if pd.isna(labels).any():
         raise ValueError(f"`{label_name}` contains NaN or missing values.")
     return labels
@@ -84,7 +120,32 @@ def resolve_expression_input(
     sample_by: Any = None,
     expression_source: Union[ExpressionSource, str] = "X",
 ) -> ResolvedExpression:
-    """Resolve supported inputs into the package's canonical representation."""
+    """Resolve supported inputs into the package's canonical representation.
+
+    Label alignment
+    ---------------
+    ``group_by``, ``condition_by`` and ``sample_by`` follow the same contract:
+
+    * A string names a column of ``AnnData.obs``.
+    * A pandas Series is matched by index label, never by position, when ``data``
+      has cell identifiers (``AnnData.obs_names`` or the DataFrame index,
+      including a default ``RangeIndex``):
+
+      - An index identical to the cell identifiers is used as is, even if it
+        contains duplicates.
+      - An index with the same unique labels in another order is reordered to
+        the cell order of ``data``.
+      - Anything else raises ``ValueError``: missing or unexpected labels
+        (``0`` and ``"0"`` are different labels), or non-identical indexes
+        where either side has duplicates.
+
+    * A list, array or other index-free sequence is matched by position. So is
+      a Series when ``data`` is a numpy array or sparse matrix, because those
+      inputs have no cell identifiers.
+
+    Labels must be one-dimensional, one per cell, and contain no missing values;
+    otherwise ``ValueError`` is raised.
+    """
     source = ExpressionSource.parse(expression_source)
 
     if ANNDATA_AVAILABLE and isinstance(data, AnnData):
@@ -151,12 +212,14 @@ def resolve_expression_input(
             f"Feature identifiers must be unique; duplicates: {duplicates}"
         )
 
+    has_explicit_cell_ids = not (isinstance(data, np.ndarray) or sparse.issparse(data))
     group_labels = _resolve_labels(
         group_by,
         obs=obs,
         n_cells=n_cells,
         label_name="group_by",
         allow_none=False,
+        has_explicit_cell_ids=has_explicit_cell_ids,
     )
     condition_labels = _resolve_labels(
         condition_by,
@@ -164,6 +227,7 @@ def resolve_expression_input(
         n_cells=n_cells,
         label_name="condition_by",
         allow_none=True,
+        has_explicit_cell_ids=has_explicit_cell_ids,
     )
     sample_labels = _resolve_labels(
         sample_by,
@@ -171,6 +235,7 @@ def resolve_expression_input(
         n_cells=n_cells,
         label_name="sample_by",
         allow_none=True,
+        has_explicit_cell_ids=has_explicit_cell_ids,
     )
 
     return ResolvedExpression(

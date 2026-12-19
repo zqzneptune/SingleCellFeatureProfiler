@@ -6,7 +6,7 @@ Public API for SingleCellFeatureProfiler.
 
 import os
 import warnings
-from typing import Dict, List, Optional, Union
+from typing import Optional, Union
 
 import anndata as ad
 import numpy as np
@@ -44,8 +44,8 @@ except ImportError:
 def get_feature_profiles(
     data: Union[AnnData, pd.DataFrame, np.ndarray, spmatrix],
     group_by: Union[str, list, np.ndarray, pd.Series],
-    features: Optional[Union[List[str], str]] = None,
-    feature_names: Optional[List[str]] = None,
+    features: Optional[Union[list[str], str]] = None,
+    feature_names: Optional[list[str]] = None,
     condition_by: Optional[Union[str, list, np.ndarray, pd.Series]] = None,
     specificity_metric: str = "tau",
     background_rate: float = 0.01,
@@ -75,7 +75,7 @@ def get_feature_profiles(
             if os.path.exists(features):
                 if verbose:
                     print(f"Loading features from file: {features}")
-                with open(features, "r") as f:
+                with open(features) as f:
                     feature_list = [line.strip() for line in f if line.strip()]
             else:
                 if verbose:
@@ -99,7 +99,8 @@ def get_feature_profiles(
     else:
         if verbose:
             print(
-                f"Warning: No feature file provided. Profiling all {len(all_f_names)} features. This may be slow and memory-intensive."
+                f"Warning: No feature file provided. Profiling all "
+                f"{len(all_f_names)} features. This may be slow and memory-intensive."
             )
         features_to_analyze = all_f_names
 
@@ -143,7 +144,7 @@ def find_marker_features(
     right_tail_min: float = 2.5,
     cv_min: Optional[float] = 0.8,
     verbose: bool = True,
-    feature_names: Optional[List[str]] = None,
+    feature_names: Optional[list[str]] = None,
     expression_source: Union[str, ExpressionSource] = "X",
     **kwargs,
 ) -> pd.DataFrame:
@@ -167,7 +168,8 @@ def find_marker_features(
     ):
         if verbose:
             print(
-                "Info: Only one unique condition found. 'stability_score' will be 1.0 for all features."
+                "Info: Only one unique condition found. "
+                "'stability_score' will be 1.0 for all features."
             )
 
     candidate_features = select_marker_candidates(
@@ -184,7 +186,8 @@ def find_marker_features(
     if not candidate_features:
         if verbose:
             print(
-                "Warning: No candidate features found after selection. Returning empty DataFrame."
+                "Warning: No candidate features found after selection. "
+                "Returning empty DataFrame."
             )
         return pd.DataFrame()
 
@@ -225,7 +228,7 @@ def get_feature_activity(
     profiles_df: pd.DataFrame,
     fdr_presence_threshold: float = 0.05,
     top_n: Optional[int] = None,
-) -> Dict[str, List[str]]:
+) -> dict[str, list[str]]:
     """
     Summarizes a profile DataFrame to show in which groups features are active.
     """

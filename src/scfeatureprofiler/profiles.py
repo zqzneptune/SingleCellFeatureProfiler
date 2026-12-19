@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 from joblib import Parallel, delayed
 
-from .contrasts import Contrast, resolve_contrasts
+from .contrasts import Contrast, _group_mask, resolve_contrasts
 from .inputs import resolve_expression_input
 from .models import ExpressionSource, ResolvedExpression
 from .statistics import (
@@ -151,7 +151,7 @@ def _profile_resolved(
         (
             contrast,
             resolved.group_labels == contrast.target,
-            np.isin(resolved.group_labels, contrast.alternative_groups),
+            _group_mask(resolved.group_labels, contrast.alternative_groups),
         )
         for contrast in resolved_contrasts
     ]

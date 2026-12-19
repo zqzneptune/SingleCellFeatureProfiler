@@ -7,7 +7,7 @@ from typing import Any, Optional, Union
 import numpy as np
 import pandas as pd
 
-from .contrasts import Contrast, resolve_contrasts
+from .contrasts import Contrast, _group_mask, resolve_contrasts
 from .inputs import resolve_expression_input
 from .models import ExpressionSource, ResamplingResult
 from .profiles import (
@@ -177,7 +177,7 @@ def resample_profile_cells(
         for contrast in resolved_contrasts:
             target_values = np.sort(values[resolved.group_labels == contrast.target])
             alternative_values = np.sort(
-                values[np.isin(resolved.group_labels, contrast.alternative_groups)]
+                values[_group_mask(resolved.group_labels, contrast.alternative_groups)]
             )
             relationship = _relationship_key(
                 feature,

@@ -71,6 +71,18 @@ class ResolvedContrast:
     alternative_groups: tuple[Any, ...]
 
 
+def _group_mask(group_labels: np.ndarray, groups: Sequence[Any]) -> np.ndarray:
+    """Mark cells in any listed group without coercing mixed label types.
+
+    ``np.isin`` converts a mixed-type group tuple such as ``(1, "a")`` to strings,
+    which silently drops the cells of every non-string group.
+    """
+    mask = np.zeros(len(group_labels), dtype=bool)
+    for group in groups:
+        mask |= group_labels == group
+    return mask
+
+
 def _as_target_list(targets: Any) -> list[Any]:
     if isinstance(targets, (str, bytes)) or np.isscalar(targets):
         return [targets]

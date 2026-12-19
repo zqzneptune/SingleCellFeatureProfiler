@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 from statsmodels.stats.multitest import multipletests
 
+
 def _calculate_stability_scores(
     per_condition_results: pd.DataFrame,
     specificity_metric_col: str
@@ -37,20 +38,28 @@ def _calculate_stability_scores(
     }
     if 'expression_source' in per_condition_results.columns:
         agg_rules['expression_source'] = 'first'
-    
-    agg_results = per_condition_results.groupby(['feature_id', 'group']).agg(agg_rules).reset_index()
+
+    agg_results = (
+        per_condition_results.groupby(['feature_id', 'group'])
+        .agg(agg_rules)
+        .reset_index()
+    )
 
     if n_conditions > 1:
-        cv_scores = per_condition_results.groupby(['feature_id', 'group'])['pct_expressing'].agg(
+        cv_scores = per_condition_results.groupby(
+            ['feature_id', 'group']
+        )['pct_expressing'].agg(
             mean_val='mean',
             std_val='std'
         ).reset_index()
-        
+
         with np.errstate(divide='ignore', invalid='ignore'):
-            cv_scores['cv'] = np.nan_to_num(cv_scores['std_val'] / cv_scores['mean_val'])
-        
+            cv_scores['cv'] = np.nan_to_num(
+                cv_scores['std_val'] / cv_scores['mean_val']
+            )
+
         cv_scores['stability_score'] = 1 - cv_scores['cv']
-        
+
         final_results = pd.merge(
             agg_results,
             cv_scores[['feature_id', 'group', 'stability_score']],
@@ -61,10 +70,12 @@ def _calculate_stability_scores(
         final_results['stability_score'] = 1.0
 
     # Calculate final marker FDR on the aggregated table
-    final_results['fdr_marker'] = final_results.groupby('group')['p_val_marker'].transform(lambda x: multipletests(x, method='fdr_bh')[1])
+    final_results['fdr_marker'] = final_results.groupby('group')[
+        'p_val_marker'
+    ].transform(lambda x: multipletests(x, method='fdr_bh')[1])
 
     final_cols = [
-        'feature_id', 'group', 'stability_score', 'norm_score', 'pct_expressing', 
+        'feature_id', 'group', 'stability_score', 'norm_score', 'pct_expressing',
         'mean_all', 'log2fc_all',
         'p_val_presence', 'fdr_presence',
         'p_val_marker', 'fdr_marker',
@@ -72,9 +83,9 @@ def _calculate_stability_scores(
     ]
     if 'expression_source' in final_results.columns:
         final_cols.append('expression_source')
-    
+
     for col in final_cols:
         if col not in final_results.columns:
             final_results[col] = np.nan
-            
+
     return final_results[final_cols]

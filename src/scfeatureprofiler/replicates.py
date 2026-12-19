@@ -6,7 +6,7 @@ from typing import Any, Optional, Union
 import numpy as np
 import pandas as pd
 
-from .contrasts import Contrast, resolve_contrasts
+from .contrasts import Contrast, _group_mask, resolve_contrasts
 from .inputs import resolve_expression_input
 from .models import ExpressionSource, ReplicateProfileResult
 from .profiles import (
@@ -172,7 +172,7 @@ def profile_features_by_sample(
         values = resolved.extract_feature(feature).astype(float, copy=False)
         for contrast in resolved_contrasts:
             target_mask = resolved.group_labels == contrast.target
-            alternative_mask = np.isin(
+            alternative_mask = _group_mask(
                 resolved.group_labels, contrast.alternative_groups
             )
             comparison_mask = target_mask | alternative_mask

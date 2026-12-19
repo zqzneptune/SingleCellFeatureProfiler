@@ -8,7 +8,6 @@ import pandas as pd
 import scfeatureprofiler as sfp
 from scfeatureprofiler.cli import app
 
-
 EXAMPLE_DIR = Path(__file__).resolve().parent.parent / "example"
 
 
@@ -41,6 +40,8 @@ def test_resolve_expression_input_anndata() -> None:
         var=pd.DataFrame(index=expr.columns),
     )
 
-    resolved = sfp.resolve_expression_input(adata, group_by="group", expression_source="X")
+    resolved = sfp.resolve_expression_input(
+        adata, group_by="group", expression_source="X"
+    )
     assert resolved.expression_matrix.shape == adata.shape
     assert len(resolved.feature_ids) == adata.n_vars

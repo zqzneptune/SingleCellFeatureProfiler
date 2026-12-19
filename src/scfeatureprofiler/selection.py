@@ -258,31 +258,44 @@ def _validate_ranking(
     return ranking_tuple
 
 
+def _order_eligible_rows(
+    eligible: pd.DataFrame, ranking: tuple[RankingCriterion, ...], context: str
+) -> pd.Index:
+    """Return row labels in ranking order, comparing ranking columns as numbers."""
+    sort_keys = {}
+    for item in ranking:
+        values = _numeric_column(eligible, item.column)
+        if values.isna().any():
+            raise ValueError(
+                f"Ranking column {item.column!r} contains missing values among "
+                f"{context} that pass all criteria."
+            )
+        sort_keys[item.column] = values
+    sort_keys["_feature_identifier_tie_key"] = eligible["feature_id"].map(
+        lambda value: (type(value).__name__, repr(value))
+    )
+    ascending = [item.ascending for item in ranking] + [True]
+    return (
+        pd.DataFrame(sort_keys, index=eligible.index)
+        .sort_values(list(sort_keys), ascending=ascending, kind="stable")
+        .index
+    )
+
+
 def _rank_eligible_rows(
     evaluated: pd.DataFrame,
     ranking: tuple[RankingCriterion, ...],
 ) -> pd.Series:
-    ranks = pd.Series(pd.NA, index=evaluated.index, dtype="Int64")
+    ranks = pd.Series(pd.NA, index=range(len(evaluated)), dtype="Int64")
     if not ranking:
-        return ranks
-    eligible = evaluated[evaluated["passes_all_criteria"]]
+        return ranks.set_axis(evaluated.index)
+    # Rank by position because concatenated profiles can repeat index labels.
+    positional = evaluated.reset_index(drop=True)
+    eligible = positional[positional["passes_all_criteria"]]
     for _, group in eligible.groupby(RELATIONSHIP_COLUMNS, sort=False):
-        for item in ranking:
-            if group[item.column].isna().any():
-                raise ValueError(
-                    f"Ranking column {item.column!r} contains missing values among "
-                    "rows that pass all criteria."
-                )
-        sortable = group.assign(
-            _feature_identifier_tie_key=group["feature_id"].map(
-                lambda value: (type(value).__name__, repr(value))
-            )
-        )
-        columns = [item.column for item in ranking] + ["_feature_identifier_tie_key"]
-        ascending = [item.ascending for item in ranking] + [True]
-        ordered = sortable.sort_values(columns, ascending=ascending, kind="stable")
-        ranks.loc[ordered.index] = np.arange(1, len(ordered) + 1)
-    return ranks
+        ordered = _order_eligible_rows(group, ranking, "rows")
+        ranks.loc[ordered] = np.arange(1, len(ordered) + 1)
+    return ranks.set_axis(evaluated.index)
 
 
 def select_profile_features(
@@ -331,7 +344,9 @@ def summarize_resampled_selection(
         raise TypeError("`result` must be a ResamplingResult.")
     _validate_profile_identity(result.distributions)
     _validate_resampling_iterations(result.distributions, result.iterations)
-    evaluated = _evaluate_rules(result.distributions, criteria)
+    evaluated = _evaluate_rules(
+        result.distributions.reset_index(drop=True), criteria
+    )
     ranking_tuple = _validate_ranking(evaluated, ranking, top_n_per_relationship)
     evaluated["selection_rank"] = pd.Series(pd.NA, index=evaluated.index, dtype="Int64")
 
@@ -341,25 +356,8 @@ def summarize_resampled_selection(
             eligible = group[group["passes_all_criteria"]]
             if eligible.empty:
                 continue
-            for item in ranking_tuple:
-                if eligible[item.column].isna().any():
-                    raise ValueError(
-                        f"Ranking column {item.column!r} contains missing values "
-                        "among resampled rows that pass all criteria."
-                    )
-            sortable = eligible.assign(
-                _feature_identifier_tie_key=eligible["feature_id"].map(
-                    lambda value: (type(value).__name__, repr(value))
-                )
-            )
-            columns = [item.column for item in ranking_tuple] + [
-                "_feature_identifier_tie_key"
-            ]
-            ascending = [item.ascending for item in ranking_tuple] + [True]
-            ordered = sortable.sort_values(columns, ascending=ascending, kind="stable")
-            evaluated.loc[ordered.index, "selection_rank"] = np.arange(
-                1, len(ordered) + 1
-            )
+            ordered = _order_eligible_rows(eligible, ranking_tuple, "resampled rows")
+            evaluated.loc[ordered, "selection_rank"] = np.arange(1, len(ordered) + 1)
 
     evaluated["selected"] = evaluated["passes_all_criteria"]
     if top_n_per_relationship is not None:

@@ -4,7 +4,7 @@
 Internal utility functions for data validation and preparation.
 """
 
-from typing import List, Optional, Union, Tuple
+from typing import Optional, Union
 
 import numpy as np
 import pandas as pd
@@ -16,9 +16,14 @@ from .inputs import AnnData, resolve_expression_input
 def _prepare_and_validate_inputs(
     data: Union[AnnData, pd.DataFrame, np.ndarray, spmatrix],
     group_by: Union[str, list, np.ndarray, pd.Series],
-    feature_names: Optional[List[str]] = None,
+    feature_names: Optional[list[str]] = None,
     condition_by: Optional[Union[str, list, np.ndarray, pd.Series]] = None,
-) -> Tuple[Union[np.ndarray, spmatrix, AnnData], List[str], np.ndarray, Optional[np.ndarray]]:
+) -> tuple[
+    Union[np.ndarray, spmatrix, AnnData],
+    list[str],
+    np.ndarray,
+    Optional[np.ndarray],
+]:
     """
     Validates and standardizes all input data for the profiling engine.
     """
